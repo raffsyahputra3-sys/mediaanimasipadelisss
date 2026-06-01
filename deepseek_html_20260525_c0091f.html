@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Simulasi Jembatan Hidrolik 3D - Teknik Sipil & Mekatronika</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Poppins', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            z-index: 100;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 12px 20px;
+            border-radius: 8px;
+            backdrop-filter: blur(8px);
+            pointer-events: none;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            border-left: 4px solid #ffaa00;
+            font-size: 14px;
+        }
+        #controls-panel {
+            position: absolute;
+            bottom: 25px;
+            left: 25px;
+            right: 25px;
+            background: rgba(30,30,40,0.85);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 15px 25px;
+            z-index: 200;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            color: white;
+            font-weight: 500;
+            border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+            pointer-events: auto;
+            font-family: monospace;
+        }
+        .slider-container {
+            flex: 2;
+            min-width: 200px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .slider-container label {
+            font-size: 12px;
+            letter-spacing: 1px;
+            color: #ffaa66;
+        }
+        input {
+            cursor: pointer;
+            width: 100%;
+            background: #2c2c3a;
+            height: 4px;
+            border-radius: 5px;
+            accent-color: #ffaa33;
+        }
+        .angle-value {
+            font-size: 14px;
+            background: #000000aa;
+            padding: 4px 8px;
+            border-radius: 20px;
+            text-align: center;
+            min-width: 60px;
+        }
+        button {
+            background: #ffaa33;
+            border: none;
+            padding: 8px 20px;
+            border-radius: 40px;
+            font-weight: bold;
+            cursor: pointer;
+            color: #1e1e2a;
+            transition: 0.2s;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #ffcc55;
+            transform: scale(1.02);
+        }
+        .status {
+            background: #1e2a2e;
+            padding: 5px 12px;
+            border-radius: 40px;
+            font-size: 13px;
+            border-left: 3px solid #ffaa33;
+        }
+        @media (max-width: 700px) {
+            .slider-container { min-width: 140px; }
+            #controls-panel { flex-direction: column; align-items: stretch; bottom: 15px; left: 15px; right: 15px; }
+            .angle-value { text-align: center; }
+        }
+        .instruction {
+            position: absolute;
+            bottom: 100px;
+            right: 20px;
+            background: rgba(0,0,0,0.5);
+            font-size: 11px;
+            padding: 5px 10px;
+            border-radius: 8px;
+            color: #ccc;
+            pointer-events: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <strong>🌉 JEMBATAN HIDROLIK 3D</strong> | Sistem Angkat Hidrolik | Drag untuk rotasi kamera | Scroll zoom
+    </div>
+    <div id="controls-panel">
+        <div class="status" id="status-text">🔧 Mode: Hidrolik Aktif</div>
+        <div class="slider-container">
+            <label>💧 SUDUT ANGKAT HIDROLIK (Derajat)</label>
+            <input type="range" id="hydraulic-angle" min="0" max="45" step="0.5" value="0">
+        </div>
+        <div class="angle-value" id="angle-display">0.0°</div>
+        <button id="reset-btn">↺ Reset Jembatan</button>
+        <button id="toggle-animate">⏵ Animasi Naik/Turun</button>
+    </div>
+    <div class="instruction">
+        🖱️ Klik & drag: rotasi kamera | 🖱️ Scroll: zoom | ⚙️ Slider: kontrol hidrolik
+    </div>
+
+    <!-- Import Three.js core dan addons -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.128.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+        // --- Setup Scene, Camera, Renderers ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x071a3b); // warna langit malam/senja
+        scene.fog = new THREE.FogExp2(0x071a3b, 0.008); // efek atmosfer
+
+        // Camera: PerspectiveCamera (fov, aspect, near, far)
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(8, 5, 12);
+        camera.lookAt(0, 1, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true; // Aktifkan shadow untuk efek realistis
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        // CSS2 Renderer untuk label teks
+        const labelRenderer = new CSS2DRenderer();
+        labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        labelRenderer.domElement.style.position = 'absolute';
+        labelRenderer.domElement.style.top = '0px';
+        labelRenderer.domElement.style.left = '0px';
+        labelRenderer.domElement.style.pointerEvents = 'none';
+        document.body.appendChild(labelRenderer.domElement);
+
+        // --- Controls untuk interaksi kamera ---
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.autoRotate = false;
+        controls.enableZoom = true;
+        controls.zoomSpeed = 1.2;
+        controls.rotateSpeed = 0.8;
+        controls.target.set(0, 1.5, 0);
+
+        // --- Pencahayaan yang dramatis dan realistis ---
+        // Ambient light
+        const ambientLight = new THREE.AmbientLight(0x404060);
+        scene.add(ambientLight);
+        // Directional Light utama (matahari)
+        const sunLight = new THREE.DirectionalLight(0xfff5d1, 1.2);
+        sunLight.position.set(5, 10, 3);
+        sunLight.castShadow = true;
+        sunLight.receiveShadow = true;
+        sunLight.shadow.mapSize.width = 1024;
+        sunLight.shadow.mapSize.height = 1024;
+        sunLight.shadow.camera.near = 0.5;
+        sunLight.shadow.camera.far = 20;
+        sunLight.shadow.camera.left = -5;
+        sunLight.shadow.camera.right = 5;
+        sunLight.shadow.camera.top = 5;
+        sunLight.shadow.camera.bottom = -5;
+        scene.add(sunLight);
+        
+        // Fill light dari bawah (efek air)
+        const fillLight = new THREE.PointLight(0x4488aa, 0.4);
+        fillLight.position.set(0, -1, 1);
+        scene.add(fillLight);
+        
+        // Back rim light untuk edge
+        const rimLight = new THREE.PointLight(0xffaa66, 0.5);
+        rimLight.position.set(-2, 3, -4);
+        scene.add(rimLight);
+        
+        // Ground subtle grid & reflective plane (air)
+        const gridHelper = new THREE.GridHelper(20, 20, 0x88aaff, 0x335588);
+        gridHelper.position.y = -0.8;
+        gridHelper.material.transparent = true;
+        gridHelper.material.opacity = 0.4;
+        scene.add(gridHelper);
+        
+        // Bidang air dengan efek glossy sederhana
+        const waterPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(14, 8),
+            new THREE.MeshStandardMaterial({ color: 0x2c6e9e, roughness: 0.3, metalness: 0.7, transparent: true, opacity: 0.65 })
+        );
+        waterPlane.rotation.x = -Math.PI / 2;
+        waterPlane.position.y = -0.75;
+        waterPlane.receiveShadow = true;
+        scene.add(waterPlane);
+        
+        // Dekorasi: tiang lampu / pilar sederhana di sekitar
+        const pillarMat = new THREE.MeshStandardMaterial({ color: 0xaa9977, roughness: 0.4, metalness: 0.2 });
+        const createPillar = (x, z, h) => {
+            const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.4, h, 0.4), pillarMat);
+            pillar.position.set(x, -0.8 + h/2, z);
+            pillar.castShadow = true;
+            pillar.receiveShadow = true;
+            scene.add(pillar);
+        };
+        createPillar(-4.2, -2.2, 1.5);
+        createPillar(4.2, -2.2, 1.5);
+        createPillar(-4.2, 2.5, 1.5);
+        createPillar(4.2, 2.5, 1.5);
+        
+        // --- Objek Utama: Jembatan dengan sistem hidrolik (angkat) ---
+        // Struktur jembatan dibagi menjadi: basis tetap (abutment), dan deck bergerak (plat utama)
+        // Untuk simulasi hidrolik, kita akan merotasi deck jembatan pada sumbu X di bagian pangkal (ujung kiri)
+        // Mirip jembatan angkat (bascule bridge) dengan piston hidrolik.
+        
+        // Group untuk deck utama yang dapat dirotasi
+        const bridgeDeckGroup = new THREE.Group();
+        scene.add(bridgeDeckGroup);
+        
+        // Pivot point berada di ujung kiri deck (koordinat lokal -3.5, 0.2, 0)
+        // Agar rotasi terlihat natural, kita atur posisi group pivot dengan menggeser group.
+        // Lebih mudah: buat group di pivot, lalu deck ter-offset. Atau kita atur posisi bridgeDeckGroup di (x_pivot, y_pivot, z)
+        // Pivot ingin di x = -3.5, y = 0.2 (bagian bawah landasan). Maka group di posisi pivot, deck relatif terhadap pivot.
+        const pivotX = -3.5;
+        const pivotY = 0.15;
+        bridgeDeckGroup.position.set(pivotX, pivotY, 0);
+        
+        // Material deck
+        const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x2c2e3a, roughness: 0.7, metalness: 0.1 });
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0xbc9a6c, roughness: 0.4, metalness: 0.65 });
+        const railingMat = new THREE.MeshStandardMaterial({ color: 0xc9b27c, metalness: 0.8, roughness: 0.3 });
+        
+        // Plat utama jembatan (panjang 7, lebar 2.4)
+        const deckLength = 7.0;
+        const deckWidth = 2.4;
+        const deckThick = 0.2;
+        const mainDeck = new THREE.Mesh(new THREE.BoxGeometry(deckLength, deckThick, deckWidth), asphaltMat);
+        mainDeck.castShadow = true;
+        mainDeck.receiveShadow = true;
+        mainDeck.position.set(deckLength/2, 0, 0); // relatif pivot: pivot di ujung kiri, jadi deck memanjang ke kanan
+        bridgeDeckGroup.add(mainDeck);
+        
+        // Tambahan struktur baja di sisi bawah (efek rangka)
+        const girderMat = new THREE.MeshStandardMaterial({ color: 0xaa8866, metalness: 0.7 });
+        const leftGirder = new THREE.Mesh(new THREE.BoxGeometry(deckLength, 0.1, 0.2), girderMat);
+        leftGirder.position.set(deckLength/2, -0.15, -0.9);
+        leftGirder.castShadow = true;
+        bridgeDeckGroup.add(leftGirder);
+        
+        const rightGirder = new THREE.Mesh(new THREE.BoxGeometry(deckLength, 0.1, 0.2), girderMat);
+        rightGirder.position.set(deckLength/2, -0.15, 0.9);
+        rightGirder.castShadow = true;
+        bridgeDeckGroup.add(rightGirder);
+        
+        // Railing / pagar kiri dan kanan
+        const railingHeight = 0.35;
+        const railingPillarInterval = 0.9;
+        for (let i = 0.6; i <= deckLength - 0.2; i += railingPillarInterval) {
+            // Kiri
+            const pillarLeft = new THREE.Mesh(new THREE.BoxGeometry(0.1, railingHeight, 0.1), railingMat);
+            pillarLeft.position.set(i, 0.15, -1.15);
+            pillarLeft.castShadow = true;
+            bridgeDeckGroup.add(pillarLeft);
+            // Kanan
+            const pillarRight = new THREE.Mesh(new THREE.BoxGeometry(0.1, railingHeight, 0.1), railingMat);
+            pillarRight.position.set(i, 0.15, 1.15);
+            pillarRight.castShadow = true;
+            bridgeDeckGroup.add(pillarRight);
+        }
+        // rel horizontal
+        const railBarLeft = new THREE.Mesh(new THREE.BoxGeometry(deckLength - 0.2, 0.08, 0.08), railingMat);
+        railBarLeft.position.set(deckLength/2, 0.32, -1.18);
+        railBarLeft.castShadow = true;
+        bridgeDeckGroup.add(railBarLeft);
+        
+        const railBarRight = new THREE.Mesh(new THREE.BoxGeometry(deckLength - 0.2, 0.08, 0.08), railingMat);
+        railBarRight.position.set(deckLength/2, 0.32, 1.18);
+        railBarRight.castShadow = true;
+        bridgeDeckGroup.add(railBarRight);
+        
+        // --- Simulasi Silinder Hidrolik (visual) ---
+        // Piston yang menghubungkan dari abutment tetap ke deck yang bergerak (posisi dinamis)
+        // Untuk estetika, buat dua silinder di sisi kiri dan kanan bawah deck.
+        const cylinderGroup = new THREE.Group();
+        scene.add(cylinderGroup);
+        
+        // Komponen silinder hidrolik: tabung + piston rod
+        const createHydraulicCyl = (xOffset, zOffset, basePos, topPosDynamic) => {
+            // Untuk update posisi dan rotasi setiap frame berdasarkan sudut deck, kita simpan parameter
+            return { xOffset, zOffset, basePos, topPosDynamic };
+        };
+        
+        // Simpan referensi silinder visual dan garis bantu
+        const hydraulicParts = [];
+        
+        // Fungsi untuk membuat silinder hidrolik dengan material metalik
+        function addHydraulicVisual(x, z, yBase, color = 0xdd6644) {
+            const group = new THREE.Group();
+            const cylinderMain = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.6, 12), new THREE.MeshStandardMaterial({ color: 0xcc8844, metalness: 0.85, roughness: 0.3 }));
+            cylinderMain.castShadow = true;
+            const pistonRod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.5, 10), new THREE.MeshStandardMaterial({ color: 0xccccdd, metalness: 0.9 }));
+            pistonRod.castShadow = true;
+            pistonRod.position.y = 0.35;
+            cylinderMain.add(pistonRod);
+            group.add(cylinderMain);
+            group.position.set(x, yBase, z);
+            scene.add(group);
+            return { group, cylinderMain, pistonRod, baseY: yBase };
+        }
+        
+        // Buat dua silinder hidrolik statis yang akan diposisikan ulang tiap frame (ikut sudut rotasi deck)
+        const hydLeft = addHydraulicVisual(-2.2, -0.85, 0.05);
+        const hydRight = addHydraulicVisual(-2.2, 0.85, 0.05);
+        
+        // Tambahkan sambungan bola sederhana (sphere) pada bagian yang menyentuh deck
+        const jointLeft = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), new THREE.MeshStandardMaterial({ color: 0xffaa66, metalness: 0.7 }));
+        const jointRight = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), new THREE.MeshStandardMaterial({ color: 0xffaa66, metalness: 0.7 }));
+        scene.add(jointLeft);
+        scene.add(jointRight);
+        
+        // Titik tumpu piston pada deck (posisi relatif terhadap pivot, pada saat angle 0 derajat: x = 1.8 meter dari pivot)
+        const attachPointLocal = new THREE.Vector3(2.2, -0.05, 0); // di bawah deck
+        
+        // --- Elemen tambahan: pilar tetap (abutment) di sisi kiri (pivot) dan kanan ---
+        const abutmentMat = new THREE.MeshStandardMaterial({ color: 0x8f7a5c, roughness: 0.6 });
+        const leftAbutment = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.6, 3.2), abutmentMat);
+        leftAbutment.position.set(-3.5, -0.3, 0);
+        leftAbutment.castShadow = true;
+        leftAbutment.receiveShadow = true;
+        scene.add(leftAbutment);
+        
+        const rightSupport = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 3.0), abutmentMat);
+        rightSupport.position.set(4.0, -0.45, 0);
+        rightSupport.castShadow = true;
+        scene.add(rightSupport);
+        
+        // Tambahan rambu / lampu peringatan
+        const warningLightMat = new THREE.MeshStandardMaterial({ color: 0xff3300, emissive: 0x441100 });
+        const lampLeft = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), warningLightMat);
+        lampLeft.position.set(-3.8, 0.6, -1.2);
+        scene.add(lampLeft);
+        const lampRight = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), warningLightMat);
+        lampRight.position.set(4.6, 0.6, 1.3);
+        scene.add(lampRight);
+        
+        // --- Label CSS2D untuk informasi sudut ---
+        const angleLabelDiv = document.createElement('div');
+        angleLabelDiv.textContent = `📐 Sudut: 0°`;
+        angleLabelDiv.style.backgroundColor = '#000000aa';
+        angleLabelDiv.style.color = '#ffaa66';
+        angleLabelDiv.style.padding = '2px 8px';
+        angleLabelDiv.style.borderRadius = '20px';
+        angleLabelDiv.style.fontSize = '14px';
+        angleLabelDiv.style.fontWeight = 'bold';
+        angleLabelDiv.style.fontFamily = 'monospace';
+        angleLabelDiv.style.backdropFilter = 'blur(4px)';
+        const angleLabelObj = new CSS2DObject(angleLabelDiv);
+        angleLabelObj.position.set(0, 1.8, 0);
+        bridgeDeckGroup.add(angleLabelObj);
+        
+        // Label silinder hidrolik
+        const hydLabelDiv = document.createElement('div');
+        hydLabelDiv.textContent = `💧 SILINDER HIDROLIK`;
+        hydLabelDiv.style.backgroundColor = '#223344aa';
+        hydLabelDiv.style.color = '#dddddd';
+        hydLabelDiv.style.fontSize = '10px';
+        hydLabelDiv.style.padding = '2px 6px';
+        hydLabelDiv.style.borderRadius = '12px';
+        const hydLabel = new CSS2DObject(hydLabelDiv);
+        hydLabel.position.set(-2.2, 0.5, 1.1);
+        scene.add(hydLabel);
+        
+        const hydLabel2 = new CSS2DObject(hydLabelDiv.cloneNode(true));
+        hydLabel2.position.set(-2.2, 0.5, -0.9);
+        scene.add(hydLabel2);
+        
+        // --- Variabel kontrol dan animasi ---
+        let targetAngleDeg = 0;      // target sudut dalam derajat
+        let currentAngleDeg = 0;     // sudut saat ini (interpolasi smooth)
+        let autoAnimActive = false;
+        let animDirection = 1;
+        let animSpeed = 0.8; // derajat per detik (disesuaikan dengan delta time)
+        let lastTimestamp = performance.now();
+        
+        // Elemen UI
+        const slider = document.getElementById('hydraulic-angle');
+        const angleDisplaySpan = document.getElementById('angle-display');
+        const resetBtn = document.getElementById('reset-btn');
+        const toggleAnimBtn = document.getElementById('toggle-animate');
+        const statusText = document.getElementById('status-text');
+        
+        // Fungsi update sudut target dari slider
+        slider.addEventListener('input', (e) => {
+            if (autoAnimActive) {
+                autoAnimActive = false;
+                toggleAnimBtn.textContent = '▶ Animasi Naik/Turun';
+                statusText.innerHTML = '🔧 Mode: Manual (Slider)';
+            }
+            targetAngleDeg = parseFloat(e.target.value);
+            slider.value = targetAngleDeg;
+            updateAngleDisplay(targetAngleDeg);
+        });
+        
+        function updateAngleDisplay(deg) {
+            angleDisplaySpan.textContent = deg.toFixed(1) + "°";
+            if (angleLabelObj.element) {
+                angleLabelObj.element.textContent = `📐 Sudut Angkat: ${deg.toFixed(1)}°`;
+            }
+        }
+        
+        resetBtn.addEventListener('click', () => {
+            if (autoAnimActive) {
+                autoAnimActive = false;
+                toggleAnimBtn.textContent = '▶ Animasi Naik/Turun';
+                statusText.innerHTML = '🔧 Mode: Manual (Slider)';
+            }
+            targetAngleDeg = 0;
+            slider.value = 0;
+            updateAngleDisplay(0);
+        });
+        
+        toggleAnimBtn.addEventListener('click', () => {
+            autoAnimActive = !autoAnimActive;
+            if (autoAnimActive) {
+                statusText.innerHTML = '🌀 Mode: Auto Hidrolik (Naik-Turun)';
+                toggleAnimBtn.textContent = '⏸ Hentikan Animasi';
+                // Jangan override targetAngle, biarkan bergerak secara otomatis
+            } else {
+                statusText.innerHTML = '🔧 Mode: Manual (Slider)';
+                toggleAnimBtn.textContent = '▶ Animasi Naik/Turun';
+                // Sinkronkan slider dengan sudut saat ini
+                targetAngleDeg = currentAngleDeg;
+                slider.value = targetAngleDeg;
+                updateAngleDisplay(targetAngleDeg);
+            }
+        });
+        
+        // Fungsi untuk memperbarui visual hidrolik dan sambungan berdasarkan sudut deck
+        function updateHydraulicVisuals(angleRad) {
+            // Hitung posisi titik attach pada deck global (setelah rotasi)
+            // Posisi attach point dalam koordinat lokal group (pivot)
+            const localAttach = attachPointLocal.clone();
+            // Rotasi titik tersebut karena deck group berotasi
+            const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(angleRad, 0, 0));
+            const rotatedAttach = localAttach.clone().applyQuaternion(quat);
+            // Posisi absolut di dunia = bridgeDeckGroup.position + rotatedAttach
+            const worldAttachPos = bridgeDeckGroup.position.clone().add(rotatedAttach);
+            
+            // Posisi dasar silinder (abutment) pada koordinat tetap (x = -2.0, y = 0.1, z = ±0.85)
+            const baseLeftPos = new THREE.Vector3(-2.0, 0.1, -0.85);
+            const baseRightPos = new THREE.Vector3(-2.0, 0.1, 0.85);
+            
+            // Update posisi joint spheres
+            jointLeft.position.copy(worldAttachPos.clone().add(new THREE.Vector3(0, 0, -0.85)));
+            jointRight.position.copy(worldAttachPos.clone().add(new THREE.Vector3(0, 0, 0.85)));
+            
+            // Update posisi dan rotasi silinder agar mengarah ke joint (menjadi visual piston)
+            // Untuk estetika, cukup sesuaikan posisi silinder agar terhubung antara base dan joint
+            const updateCylGroup = (cylinderObj, basePos, jointPos) => {
+                const direction = new THREE.Vector3().subVectors(jointPos, basePos);
+                const length = direction.length();
+                if (length < 0.05) return;
+                const midPoint = basePos.clone().add(jointPos).multiplyScalar(0.5);
+                cylinderObj.group.position.copy(midPoint);
+                // orientasi silinder mengikuti arah
+                const quatRot = new THREE.Quaternion().setFromUnitVectors(
+                    new THREE.Vector3(0, 1, 0),
+                    direction.clone().normalize()
+                );
+                cylinderObj.group.quaternion.copy(quatRot);
+                // skala silinder utama sesuai panjang
+                const cylinderMesh = cylinderObj.cylinderMain;
+                cylinderMesh.scale.set(1, length / 0.6, 1);
+                // pindahkan piston rod agar ujung menyentuh
+                if (cylinderObj.pistonRod) {
+                    cylinderObj.pistonRod.position.y = length / 2;
+                    cylinderObj.pistonRod.scale.set(1, length / 0.8, 1);
+                }
+            };
+            
+            const jointLeftPosWorld = jointLeft.position;
+            const jointRightPosWorld = jointRight.position;
+            updateCylGroup(hydLeft, baseLeftPos, jointLeftPosWorld);
+            updateCylGroup(hydRight, baseRightPos, jointRightPosWorld);
+        }
+        
+        // --- Animasi utama: update rotasi deck dan komponen ---
+        function animateHydraulic(deltaTime) {
+            if (autoAnimActive) {
+                // Gerakan otomatis naik turun (0 <-> max 45 derajat)
+                let step = animSpeed * deltaTime * animDirection;
+                let newAngle = targetAngleDeg + step;
+                if (newAngle >= 45) {
+                    newAngle = 45;
+                    animDirection = -1;
+                } else if (newAngle <= 0) {
+                    newAngle = 0;
+                    animDirection = 1;
+                }
+                targetAngleDeg = newAngle;
+                slider.value = targetAngleDeg;
+                updateAngleDisplay(targetAngleDeg);
+            }
+            
+            // Smooth follow: currentAngle mengikuti targetAngle dengan interpolasi linear
+            const lerpFactor = 0.25;
+            currentAngleDeg = currentAngleDeg + (targetAngleDeg - currentAngleDeg) * lerpFactor;
+            if (Math.abs(currentAngleDeg - targetAngleDeg) < 0.02) currentAngleDeg = targetAngleDeg;
+            
+            const angleRad = currentAngleDeg * Math.PI / 180;
+            // Rotasi deck group pada sumbu X (mengangkat bagian kanan)
+            bridgeDeckGroup.rotation.x = angleRad;
+            
+            // Update visual silinder hidrolik dan sambungan
+            updateHydraulicVisuals(angleRad);
+            
+            // Update label sudut di atas deck (CSS2D ikut rotasi group, namun karena dia child group dia ikut rotasi, jadi tetap bagus)
+            if (angleLabelObj.element) {
+                angleLabelObj.element.textContent = `📐 Sudut Angkat: ${currentAngleDeg.toFixed(1)}°`;
+            }
+            
+            // Efek dinamis pada lampu peringatan berdasarkan sudut (makin tinggi sudut, lampu berkedip atau intensitas)
+            const intensityFactor = 0.4 + (currentAngleDeg / 45) * 0.8;
+            if (lampLeft.material) lampLeft.material.emissiveIntensity = intensityFactor * 0.7;
+            if (lampRight.material) lampRight.material.emissiveIntensity = intensityFactor * 0.7;
+        }
+        
+        // --- Partikel / efek air sederhana (estetika) ---
+        const particleGeo = new THREE.BufferGeometry();
+        const particleCount = 300;
+        const particlePositions = new Float32Array(particleCount * 3);
+        for (let i = 0; i < particleCount; i++) {
+            particlePositions[i*3] = (Math.random() - 0.5) * 15;
+            particlePositions[i*3+1] = -0.5 + Math.random() * 0.2;
+            particlePositions[i*3+2] = (Math.random() - 0.5) * 10;
+        }
+        particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+        const particleMatGlow = new THREE.PointsMaterial({ color: 0x66ccff, size: 0.05, transparent: true, opacity: 0.5 });
+        const waterParticles = new THREE.Points(particleGeo, particleMatGlow);
+        scene.add(waterParticles);
+        
+        // Lingkungan sekitar: tambahkan awan sederhana (opsional)
+        // Tapi biar ringan, tidak terlalu banyak.
+        
+        // --- Loop Animasi ---
+        let previousTime = performance.now();
+        function renderLoop() {
+            const now = performance.now();
+            let delta = Math.min(0.033, (now - previousTime) / 1000);
+            previousTime = now;
+            if (delta > 0.01) {
+                animateHydraulic(delta);
+            }
+            
+            // Update kontrol kamera dan render
+            controls.update(); // update orbit
+            renderer.render(scene, camera);
+            labelRenderer.render(scene, camera);
+            
+            requestAnimationFrame(renderLoop);
+        }
+        
+        // Inisialisasi awal
+        targetAngleDeg = 0;
+        currentAngleDeg = 0;
+        slider.value = 0;
+        updateAngleDisplay(0);
+        updateHydraulicVisuals(0);
+        bridgeDeckGroup.rotation.x = 0;
+        
+        // Mulai animasi
+        previousTime = performance.now();
+        renderLoop();
+        
+        // Handling resize window
+        window.addEventListener('resize', onWindowResize, false);
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRenderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // Sedikit efek floating particles
+        function animateParticles() {
+            waterParticles.rotation.y += 0.002;
+            requestAnimationFrame(animateParticles);
+        }
+        animateParticles();
+        
+        console.log("Simulasi Jembatan Hidrolik 3D siap!");
+    </script>
+</body>
+</html>
